@@ -256,7 +256,97 @@ msgs, errs := claude.Query(ctx, "Run a command",
 )
 ```
 
+### Session History
+
+Access session transcripts and metadata:
+
+```go
+client := claude.NewClaudeSDKClient()
+client.Connect(ctx)
+
+// Get current session's transcript path
+transcriptPath := client.TranscriptPath()
+// Returns: ~/.claude/projects/{encoded_cwd}/{session_id}.jsonl
+
+// Get all sessions with metadata and subagents
+sessions, err := client.GetSessionsIndex()
+if err != nil {
+    log.Fatal(err)
+}
+
+for _, session := range sessions {
+    fmt.Printf("Session: %s\n", session["sessionId"])
+    fmt.Printf("Summary: %s\n", session["summary"])
+    fmt.Printf("Messages: %d\n", session["messageCount"])
+
+    // Access subagents
+    subagents := session["subagents"].([]interface{})
+    for _, sa := range subagents {
+        agent := sa.(map[string]interface{})
+        fmt.Printf("  Subagent: %s\n", agent["agentId"])
+    }
+}
+```
+
+#### Session Storage
+
+Sessions are stored in `~/.claude/projects/{encoded_cwd}/`:
+
+- **sessions-index.json** - Index of all sessions with metadata
+- **{session_id}.jsonl** - Individual session transcript (JSONL format)
+- **{session_id}/subagents/agent-*.jsonl** - Subagent transcripts
+
+The `encoded_cwd` is computed by replacing "/" with "-" in the working directory path.
+
+#### Session Entry Structure
+
+Each session contains:
+
+```go
+{
+    "sessionId":    string,           // Unique session identifier
+    "fullPath":     string,           // Path to transcript file
+    "firstPrompt":  string,           // First user prompt in session
+    "summary":      string,           // AI-generated session summary
+    "messageCount": int,              // Number of messages
+    "created":      string,           // ISO 8601 creation timestamp
+    "modified":     string,           // ISO 8601 modification timestamp
+    "subagents": [
+        {
+            "agentId":  string,       // Subagent identifier
+            "fullPath": string        // Path to subagent transcript
+        }
+    ]
+}
+```
+
+#### Working Directory and Session Paths
+
+The session path is automatically computed based on the working directory:
+
+- **If you specify a working directory** with `WithWorkingDir(dir)`:
+  - CLI runs in that directory
+  - Sessions are stored in `~/.claude/projects/{encoded_dir}/`
+
+- **If you don't specify a working directory**:
+  - CLI runs in the current directory
+  - Sessions are stored in `~/.claude/projects/{encoded_current_dir}/`
+
+Example:
+
+```go
+// Sessions stored in ~/.claude/projects/-Users-yhy-Documents-project/
+client := claude.NewClaudeSDKClient(
+    claude.WithWorkingDir("/Users/yhy/Documents/project"),
+)
+client.Connect(ctx)
+
+path := client.TranscriptPath()
+// Returns: ~/.claude/projects/-Users-yhy-Documents-project/{session_id}.jsonl
+```
+
 ## Types
+
 
 See the source files for complete type definitions:
 
