@@ -355,3 +355,38 @@ func (c *ClaudeSDKClient) IsConnected() bool {
 	defer c.mu.RUnlock()
 	return c.connected
 }
+
+// TranscriptPath returns the transcript path for the current session.
+func (c *ClaudeSDKClient) TranscriptPath() string {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
+	if c.query == nil {
+		return ""
+	}
+
+	return c.query.GetTranscriptPath()
+}
+
+// GetSessionsIndex returns all sessions with their metadata and subagents.
+func (c *ClaudeSDKClient) GetSessionsIndex() ([]map[string]any, error) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
+	if c.query == nil {
+		return nil, ErrNotConnected
+	}
+
+	entries, err := c.query.ListAllSessions()
+	if err != nil {
+		return nil, err
+	}
+
+	result := make([]map[string]any, len(entries))
+	for i, entry := range entries {
+		result[i] = entry.(map[string]any)
+	}
+
+	return result, nil
+}
+

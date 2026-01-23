@@ -7,6 +7,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -637,3 +640,169 @@ func parsePermissionSuggestions(suggestions []any) []map[string]any {
 	}
 	return result
 }
+
+// Session history related types and methods
+
+type internalSessionEntry struct {
+	SessionID    string `json:"sessionId"`
+	FullPath     string `json:"fullPath"`
+	FirstPrompt  string `json:"firstPrompt"`
+	Summary      string `json:"summary"`
+	MessageCount int    `json:"messageCount"`
+	Created      string `json:"created"`
+	Modified     string `json:"modified"`
+	GitBranch    string `json:"gitBranch"`
+	ProjectPath  string `json:"projectPath"`
+	IsSidechain  bool   `json:"isSidechain"`
+}
+
+type internalSessionsIndex struct {
+	Version      int                     `json:"version"`
+	Entries      []internalSessionEntry  `json:"entries"`
+	OriginalPath string                  `json:"originalPath"`
+}
+
+type internalSubagentEntry struct {
+	AgentID  string
+	FullPath string
+}
+
+// GetTranscriptPath returns the transcript path for the current session
+func (q *Query) GetTranscriptPath() string {
+	q.mu.RLock()
+	defer q.mu.RUnlock()
+
+	if q.initResult == nil {
+		return ""
+	}
+
+	cwd, _ := q.initResult["cwd"].(string)
+	sessionID, _ := q.initResult["session_id"].(string)
+
+	if cwd == "" || sessionID == "" {
+		return ""
+	}
+
+	return computeTranscriptPath(cwd, sessionID)
+}
+
+// GetSessionsIndexPath returns the path to sessions-index.json
+func (q *Query) GetSessionsIndexPath() string {
+	q.mu.RLock()
+	defer q.mu.RUnlock()
+
+	if q.initResult == nil {
+		return ""
+	}
+
+	cwd, _ := q.initResult["cwd"].(string)
+	if cwd == "" {
+		return ""
+	}
+
+	encodedCwd := strings.ReplaceAll(cwd, "/", "-")
+	homeDir, _ := os.UserHomeDir()
+	return filepath.Join(homeDir, ".claude", "projects", encodedCwd, "sessions-index.json")
+}
+
+// LoadSessionsIndex loads the sessions-index.json file
+func (q *Query) LoadSessionsIndex() ([]internalSessionEntry, error) {
+	indexPath := q.GetSessionsIndexPath()
+	if indexPath == "" {
+		return nil, fmt.Errorf("sessions index path not available")
+	}
+
+	data, err := os.ReadFile(indexPath)
+	if err != nil {
+		return nil, err
+	}
+
+	var index internalSessionsIndex
+	if err := json.Unmarshal(data, &index); err != nil {
+		return nil, err
+	}
+
+	return index.Entries, nil
+}
+
+// ListAllSessions returns all sessions with their subagents
+func (q *Query) ListAllSessions() ([]any, error) {
+	entries, err := q.LoadSessionsIndex()
+	if err != nil {
+		return nil, err
+	}
+
+	result := make([]any, len(entries))
+	for i, entry := range entries {
+		subagents, _ := q.listSessionSubagents(entry.SessionID)
+
+		// Convert to public types
+		subagentList := make([]any, len(subagents))
+		for j, sa := range subagents {
+			subagentList[j] = map[string]any{
+				"agentId":  sa.AgentID,
+				"fullPath": sa.FullPath,
+			}
+		}
+
+		result[i] = map[string]any{
+			"sessionId":    entry.SessionID,
+			"fullPath":     entry.FullPath,
+			"firstPrompt":  entry.FirstPrompt,
+			"summary":      entry.Summary,
+			"messageCount": entry.MessageCount,
+			"created":      entry.Created,
+			"modified":     entry.Modified,
+			"subagents":    subagentList,
+		}
+	}
+
+	return result, nil
+}
+
+// listSessionSubagents lists all subagents for a given session
+func (q *Query) listSessionSubagents(sessionID string) ([]internalSubagentEntry, error) {
+	q.mu.RLock()
+	cwd, _ := q.initResult["cwd"].(string)
+	q.mu.RUnlock()
+
+	if cwd == "" {
+		return nil, fmt.Errorf("cwd not available")
+	}
+
+	encodedCwd := strings.ReplaceAll(cwd, "/", "-")
+	homeDir, _ := os.UserHomeDir()
+	subagentsDir := filepath.Join(homeDir, ".claude", "projects", encodedCwd, sessionID, "subagents")
+
+	entries, err := os.ReadDir(subagentsDir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return []internalSubagentEntry{}, nil
+		}
+		return nil, err
+	}
+
+	var subagents []internalSubagentEntry
+	for _, entry := range entries {
+		if !entry.IsDir() && strings.HasSuffix(entry.Name(), ".jsonl") {
+			agentID := strings.TrimSuffix(entry.Name(), ".jsonl")
+			agentID = strings.TrimPrefix(agentID, "agent-")
+
+			fullPath := filepath.Join(subagentsDir, entry.Name())
+			subagents = append(subagents, internalSubagentEntry{
+				AgentID:  agentID,
+				FullPath: fullPath,
+			})
+		}
+	}
+
+	return subagents, nil
+}
+
+// Helper function to compute transcript path
+func computeTranscriptPath(cwd, sessionID string) string {
+	encodedCwd := strings.ReplaceAll(cwd, "/", "-")
+	homeDir, _ := os.UserHomeDir()
+	return filepath.Join(homeDir, ".claude", "projects", encodedCwd, sessionID+".jsonl")
+}
+

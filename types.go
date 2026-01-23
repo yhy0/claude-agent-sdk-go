@@ -203,3 +203,21 @@ func NewUserInput(content string, sessionID string) UserInput {
 		SessionID: sessionID,
 	}
 }
+
+// SubagentEntry represents a subagent in a session.
+type SubagentEntry struct {
+	AgentID  string
+	FullPath string
+}
+
+// SessionEntry represents a session in the sessions index.
+type SessionEntry struct {
+	SessionID    string
+	FullPath     string
+	FirstPrompt  string
+	Summary      string
+	MessageCount int
+	Created      string
+	Modified     string
+	Subagents    []SubagentEntry
+}
