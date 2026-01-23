@@ -5,7 +5,45 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+#### Session History Support
+- **`TranscriptPath()` method**: Get the transcript path for the current session
+  - Returns: `~/.claude/projects/{encoded_cwd}/{session_id}.jsonl`
+  - Automatically computed from working directory and session ID
+
+- **`GetSessionsIndex()` method**: Retrieve all sessions with metadata and subagents
+  - Returns list of sessions with:
+    - Session ID, full path, first prompt, summary
+    - Message count, creation/modification timestamps
+    - Associated subagents with their paths
+
+- **Automatic subagent discovery**: Scans `{sessionId}/subagents/` directories
+  - Extracts agent IDs from filenames
+  - Returns subagent paths for transcript access
+
+- **New types**:
+  - `SubagentEntry`: Represents a subagent with ID and path
+  - `SessionEntry`: Represents a session with metadata and subagents
+
+#### Documentation
+- Added comprehensive session history documentation to README.md
+- Added comprehensive session history documentation to README_CN.md
+- Added session history example in `examples/session_history/`
+- Added implementation notes in IMPLEMENTATION_NOTES.md
+- Added feature documentation in SESSION_HISTORY_FEATURE.md
+
+### Technical Details
+
+- **Path computation**: Automatic encoding of working directory (`/` → `-`)
+- **Thread-safe**: Uses existing mutex patterns for concurrent access
+- **Error handling**: Graceful handling of missing files and directories
+- **No breaking changes**: Fully backward compatible with existing API
+
 ## [1.0.0] - 2026-01-22
+
 
 ### Initial Release
 
