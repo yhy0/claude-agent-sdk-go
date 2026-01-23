@@ -256,7 +256,97 @@ msgs, errs := claude.Query(ctx, "运行一个命令",
 )
 ```
 
+### 会话历史
+
+访问会话记录和元数据：
+
+```go
+client := claude.NewClaudeSDKClient()
+client.Connect(ctx)
+
+// 获取当前会话的 transcript 路径
+transcriptPath := client.TranscriptPath()
+// 返回: ~/.claude/projects/{encoded_cwd}/{session_id}.jsonl
+
+// 获取所有会话及其元数据和子代理
+sessions, err := client.GetSessionsIndex()
+if err != nil {
+    log.Fatal(err)
+}
+
+for _, session := range sessions {
+    fmt.Printf("会话: %s\n", session["sessionId"])
+    fmt.Printf("摘要: %s\n", session["summary"])
+    fmt.Printf("消息数: %d\n", session["messageCount"])
+
+    // 访问子代理
+    subagents := session["subagents"].([]interface{})
+    for _, sa := range subagents {
+        agent := sa.(map[string]interface{})
+        fmt.Printf("  子代理: %s\n", agent["agentId"])
+    }
+}
+```
+
+#### 会话存储
+
+会话存储在 `~/.claude/projects/{encoded_cwd}/` 目录下：
+
+- **sessions-index.json** - 所有会话的索引及元数据
+- **{session_id}.jsonl** - 单个会话的记录（JSONL 格式）
+- **{session_id}/subagents/agent-*.jsonl** - 子代理的记录
+
+`encoded_cwd` 是通过将工作目录路径中的 "/" 替换为 "-" 得到的。
+
+#### 会话条目结构
+
+每个会话包含以下字段：
+
+```go
+{
+    "sessionId":    string,           // 唯一的会话标识符
+    "fullPath":     string,           // Transcript 文件路径
+    "firstPrompt":  string,           // 会话中的第一个用户提示
+    "summary":      string,           // AI 生成的会话摘要
+    "messageCount": int,              // 消息数量
+    "created":      string,           // ISO 8601 创建时间戳
+    "modified":     string,           // ISO 8601 修改时间戳
+    "subagents": [
+        {
+            "agentId":  string,       // 子代理标识符
+            "fullPath": string        // 子代理 transcript 路径
+        }
+    ]
+}
+```
+
+#### 工作目录与会话路径
+
+会话路径根据工作目录自动计算：
+
+- **如果指定了工作目录**（使用 `WithWorkingDir(dir)`）：
+  - CLI 在该目录运行
+  - 会话存储在 `~/.claude/projects/{encoded_dir}/`
+
+- **如果没有指定工作目录**：
+  - CLI 在当前目录运行
+  - 会话存储在 `~/.claude/projects/{encoded_current_dir}/`
+
+示例：
+
+```go
+// 会话存储在 ~/.claude/projects/-Users-yhy-Documents-project/
+client := claude.NewClaudeSDKClient(
+    claude.WithWorkingDir("/Users/yhy/Documents/project"),
+)
+client.Connect(ctx)
+
+path := client.TranscriptPath()
+// 返回: ~/.claude/projects/-Users-yhy-Documents-project/{session_id}.jsonl
+```
+
 ## 类型
+
 
 查看源文件获取完整的类型定义：
 
