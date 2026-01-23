@@ -316,6 +316,17 @@ func (q *Query) readMessages() {
 			// TODO: Implement cancellation
 
 		default:
+			// Capture system init message to set initResult
+			if msgType == "system" {
+				if subtype, ok := msg["subtype"].(string); ok && subtype == "init" {
+					q.mu.Lock()
+					if q.initResult == nil {
+						q.initResult = msg
+					}
+					q.mu.Unlock()
+				}
+			}
+
 			// Parse and send to message channel
 			parsed, err := ParseMessage(msg)
 			if err != nil {
