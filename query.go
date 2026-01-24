@@ -440,6 +440,118 @@ func convertHooks(hooks *Hooks) *protocol.Hooks {
 		}
 	}
 
+	// Convert Stop
+	if len(hooks.Stop) > 0 {
+		result.Stop = make([]protocol.HookMatcher, len(hooks.Stop))
+		for i, m := range hooks.Stop {
+			handler := m.Handler
+			result.Stop[i] = protocol.HookMatcher{
+				Matcher: m.Matcher,
+				Timeout: m.Timeout,
+				Handler: func(input map[string]any, _ string) (*protocol.HookOutput, error) {
+					pubInput := StopInput{
+						BaseHookInput: BaseHookInput{
+							SessionID:      getStringFromMap(input, "session_id"),
+							TranscriptPath: getStringFromMap(input, "transcript_path"),
+							Cwd:            getStringFromMap(input, "cwd"),
+							PermissionMode: getStringFromMap(input, "permission_mode"),
+						},
+						StopHookActive: getBoolFromMap(input, "stop_hook_active"),
+					}
+					out, err := handler(pubInput)
+					if err != nil {
+						return nil, err
+					}
+					return convertHookOutput(out), nil
+				},
+			}
+		}
+	}
+
+	// Convert SubagentStop
+	if len(hooks.SubagentStop) > 0 {
+		result.SubagentStop = make([]protocol.HookMatcher, len(hooks.SubagentStop))
+		for i, m := range hooks.SubagentStop {
+			handler := m.Handler
+			result.SubagentStop[i] = protocol.HookMatcher{
+				Matcher: m.Matcher,
+				Timeout: m.Timeout,
+				Handler: func(input map[string]any, _ string) (*protocol.HookOutput, error) {
+					pubInput := SubagentStopInput{
+						BaseHookInput: BaseHookInput{
+							SessionID:      getStringFromMap(input, "session_id"),
+							TranscriptPath: getStringFromMap(input, "transcript_path"),
+							Cwd:            getStringFromMap(input, "cwd"),
+							PermissionMode: getStringFromMap(input, "permission_mode"),
+						},
+						StopHookActive: getBoolFromMap(input, "stop_hook_active"),
+					}
+					out, err := handler(pubInput)
+					if err != nil {
+						return nil, err
+					}
+					return convertHookOutput(out), nil
+				},
+			}
+		}
+	}
+
+	// Convert PreCompact
+	if len(hooks.PreCompact) > 0 {
+		result.PreCompact = make([]protocol.HookMatcher, len(hooks.PreCompact))
+		for i, m := range hooks.PreCompact {
+			handler := m.Handler
+			result.PreCompact[i] = protocol.HookMatcher{
+				Matcher: m.Matcher,
+				Timeout: m.Timeout,
+				Handler: func(input map[string]any, _ string) (*protocol.HookOutput, error) {
+					pubInput := PreCompactInput{
+						BaseHookInput: BaseHookInput{
+							SessionID:      getStringFromMap(input, "session_id"),
+							TranscriptPath: getStringFromMap(input, "transcript_path"),
+							Cwd:            getStringFromMap(input, "cwd"),
+							PermissionMode: getStringFromMap(input, "permission_mode"),
+						},
+						Trigger:            getStringFromMap(input, "trigger"),
+						CustomInstructions: getStringFromMap(input, "custom_instructions"),
+					}
+					out, err := handler(pubInput)
+					if err != nil {
+						return nil, err
+					}
+					return convertHookOutput(out), nil
+				},
+			}
+		}
+	}
+
+	// Convert SessionStart
+	if len(hooks.SessionStart) > 0 {
+		result.SessionStart = make([]protocol.HookMatcher, len(hooks.SessionStart))
+		for i, m := range hooks.SessionStart {
+			handler := m.Handler
+			result.SessionStart[i] = protocol.HookMatcher{
+				Matcher: m.Matcher,
+				Timeout: m.Timeout,
+				Handler: func(input map[string]any, _ string) (*protocol.HookOutput, error) {
+					pubInput := SessionStartInput{
+						BaseHookInput: BaseHookInput{
+							SessionID:      getStringFromMap(input, "session_id"),
+							TranscriptPath: getStringFromMap(input, "transcript_path"),
+							Cwd:            getStringFromMap(input, "cwd"),
+							PermissionMode: getStringFromMap(input, "permission_mode"),
+						},
+					}
+					out, err := handler(pubInput)
+					if err != nil {
+						return nil, err
+					}
+					return convertHookOutput(out), nil
+				},
+			}
+		}
+	}
+
 	return result
 }
 
@@ -505,6 +617,13 @@ func getMapFromMap(m map[string]any, key string) map[string]any {
 		return v
 	}
 	return nil
+}
+
+func getBoolFromMap(m map[string]any, key string) bool {
+	if v, ok := m[key].(bool); ok {
+		return v
+	}
+	return false
 }
 
 // convertProtocolMessage converts an internal protocol.Message to a public Message.

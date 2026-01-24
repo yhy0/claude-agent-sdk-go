@@ -29,6 +29,7 @@ const (
 	HookEventStop             HookEvent = "Stop"
 	HookEventSubagentStop     HookEvent = "SubagentStop"
 	HookEventPreCompact       HookEvent = "PreCompact"
+	HookEventSessionStart     HookEvent = "SessionStart"
 )
 
 // PermissionResult is the interface for permission results.
@@ -122,6 +123,7 @@ type Hooks struct {
 	Stop             []HookMatcher
 	SubagentStop     []HookMatcher
 	PreCompact       []HookMatcher
+	SessionStart     []HookMatcher
 }
 
 // MCPServerHandler handles MCP messages.
@@ -273,6 +275,7 @@ func (q *Query) buildHooksConfig() map[string]any {
 	addMatchers(HookEventStop, q.hooks.Stop)
 	addMatchers(HookEventSubagentStop, q.hooks.SubagentStop)
 	addMatchers(HookEventPreCompact, q.hooks.PreCompact)
+	addMatchers(HookEventSessionStart, q.hooks.SessionStart)
 
 	return config
 }
@@ -320,8 +323,17 @@ func (q *Query) readMessages() {
 			if msgType == "system" {
 				if subtype, ok := msg["subtype"].(string); ok && subtype == "init" {
 					q.mu.Lock()
+					// initResult can come from streaming Initialize() response or the
+					// asynchronous system init message. Prefer the system init message
+					// when initResult is missing core session fields.
 					if q.initResult == nil {
 						q.initResult = msg
+					} else {
+						cwd, _ := q.initResult["cwd"].(string)
+						sessionID, _ := q.initResult["session_id"].(string)
+						if cwd == "" || sessionID == "" {
+							q.initResult = msg
+						}
 					}
 					q.mu.Unlock()
 				}
@@ -668,9 +680,9 @@ type internalSessionEntry struct {
 }
 
 type internalSessionsIndex struct {
-	Version      int                     `json:"version"`
-	Entries      []internalSessionEntry  `json:"entries"`
-	OriginalPath string                  `json:"originalPath"`
+	Version      int                    `json:"version"`
+	Entries      []internalSessionEntry `json:"entries"`
+	OriginalPath string                 `json:"originalPath"`
 }
 
 type internalSubagentEntry struct {
@@ -685,6 +697,10 @@ func (q *Query) GetTranscriptPath() string {
 
 	if q.initResult == nil {
 		return ""
+	}
+
+	if transcriptPath, ok := q.initResult["transcript_path"].(string); ok && transcriptPath != "" {
+		return transcriptPath
 	}
 
 	cwd, _ := q.initResult["cwd"].(string)
@@ -816,4 +832,3 @@ func computeTranscriptPath(cwd, sessionID string) string {
 	homeDir, _ := os.UserHomeDir()
 	return filepath.Join(homeDir, ".claude", "projects", encodedCwd, sessionID+".jsonl")
 }
-
