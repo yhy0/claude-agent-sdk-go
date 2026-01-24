@@ -11,6 +11,11 @@
 //   - MCPSSEServerConfig: Server-Sent Events based server
 //   - MCPHTTPServerConfig: HTTP-based server
 //   - MCPSDKServerConfig: In-process SDK server (see mcp_calculator example)
+//
+// NOTE: External MCP servers (stdio/sse/http) can use Query() (non-streaming mode)
+// because the CLI communicates directly with the subprocess to discover tools.
+// In contrast, SDK MCP servers (MCPSDKServerConfig) require ClaudeSDKClient
+// (streaming mode) because tool discovery happens through the control protocol.
 package main
 
 import (

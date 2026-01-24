@@ -140,6 +140,8 @@ for msg := range client.ReceiveMessages() {
 
 自定义工具作为进程内 MCP 服务器实现，直接在你的 Go 应用程序中运行。
 
+**重要：** SDK MCP 服务器需要使用 `ClaudeSDKClient`（流式模式），因为工具发现是通过双向控制协议进行的。CLI 通过控制协议发送 `tools/list` 请求，SDK 响应可用的工具列表。
+
 ```go
 // 定义工具
 addTool := claude.NewTool(
@@ -165,12 +167,22 @@ server := claude.NewMCPServer("calculator",
     claude.WithMCPTools(addTool),
 )
 
-// 与 Claude 一起使用
-msgs, errs := claude.Query(ctx, "2 + 3 等于多少？",
+// 使用 ClaudeSDKClient（SDK MCP 服务器需要流式模式）
+client := claude.NewClaudeSDKClient(
     claude.WithMCPServers(map[string]claude.MCPServerConfig{
         "calculator": server.ToConfig(),
     }),
+    // 允许计算器工具（格式：mcp__<服务器名>__<工具名>）
+    claude.WithAllowedTools("mcp__calculator__add"),
 )
+
+client.Connect(ctx)
+defer client.Disconnect()
+
+client.Query(ctx, "2 + 3 等于多少？")
+for msg := range client.ReceiveMessages() {
+    // 处理消息
+}
 ```
 
 #### 相比外部 MCP 服务器的优势
@@ -183,16 +195,32 @@ msgs, errs := claude.Query(ctx, "2 + 3 等于多少？",
 
 #### 混合服务器支持
 
-你可以同时使用 SDK 和外部 MCP 服务器：
+你可以同时使用 SDK 和外部 MCP 服务器。注意：外部 MCP 服务器（stdio/sse/http）可以使用 `Query()`，因为 CLI 直接与子进程通信来发现工具；而 SDK MCP 服务器需要使用 `ClaudeSDKClient`：
 
 ```go
+// 外部 MCP 服务器可以使用 Query()（非流式模式）
 msgs, errs := claude.Query(ctx, "你好",
+    claude.WithMCPServers(map[string]claude.MCPServerConfig{
+        "external": claude.MCPStdioServerConfig{
+            Command: "npx",
+            Args:    []string{"-y", "@upstash/context7-mcp"},
+        },
+    }),
+    claude.WithAllowedTools("mcp__external__query-docs"),
+)
+
+// SDK MCP 服务器需要 ClaudeSDKClient（流式模式）
+client := claude.NewClaudeSDKClient(
     claude.WithMCPServers(map[string]claude.MCPServerConfig{
         "internal": server.ToConfig(),  // 进程内 SDK 服务器
         "external": claude.MCPStdioServerConfig{  // 外部子进程
             Command: "external-server",
         },
     }),
+    claude.WithAllowedTools(
+        "mcp__internal__add",
+        "mcp__external__some-tool",
+    ),
 )
 ```
 

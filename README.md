@@ -140,6 +140,8 @@ A **custom tool** is a Go function that you can offer to Claude, for Claude to i
 
 Custom tools are implemented as in-process MCP servers that run directly within your Go application.
 
+**IMPORTANT:** SDK MCP servers require `ClaudeSDKClient` (streaming mode) because tool discovery happens through the bidirectional control protocol. The CLI sends `tools/list` requests via the control protocol, and the SDK responds with the available tools.
+
 ```go
 // Define tools
 addTool := claude.NewTool(
@@ -165,12 +167,22 @@ server := claude.NewMCPServer("calculator",
     claude.WithMCPTools(addTool),
 )
 
-// Use it with Claude
-msgs, errs := claude.Query(ctx, "What is 2 + 3?",
+// Use with ClaudeSDKClient (streaming mode required for SDK MCP servers)
+client := claude.NewClaudeSDKClient(
     claude.WithMCPServers(map[string]claude.MCPServerConfig{
         "calculator": server.ToConfig(),
     }),
+    // Allow the calculator tools (format: mcp__<server-name>__<tool-name>)
+    claude.WithAllowedTools("mcp__calculator__add"),
 )
+
+client.Connect(ctx)
+defer client.Disconnect()
+
+client.Query(ctx, "What is 2 + 3?")
+for msg := range client.ReceiveMessages() {
+    // Handle messages
+}
 ```
 
 #### Benefits Over External MCP Servers
@@ -183,16 +195,32 @@ msgs, errs := claude.Query(ctx, "What is 2 + 3?",
 
 #### Mixed Server Support
 
-You can use both SDK and external MCP servers together:
+You can use both SDK and external MCP servers together. Note that external MCP servers (stdio/sse/http) can use `Query()` because the CLI communicates directly with the subprocess to discover tools, while SDK MCP servers require `ClaudeSDKClient`:
 
 ```go
+// External MCP servers can use Query() (non-streaming mode)
 msgs, errs := claude.Query(ctx, "Hello",
+    claude.WithMCPServers(map[string]claude.MCPServerConfig{
+        "external": claude.MCPStdioServerConfig{
+            Command: "npx",
+            Args:    []string{"-y", "@upstash/context7-mcp"},
+        },
+    }),
+    claude.WithAllowedTools("mcp__external__query-docs"),
+)
+
+// SDK MCP servers require ClaudeSDKClient (streaming mode)
+client := claude.NewClaudeSDKClient(
     claude.WithMCPServers(map[string]claude.MCPServerConfig{
         "internal": server.ToConfig(),  // In-process SDK server
         "external": claude.MCPStdioServerConfig{  // External subprocess
             Command: "external-server",
         },
     }),
+    claude.WithAllowedTools(
+        "mcp__internal__add",
+        "mcp__external__some-tool",
+    ),
 )
 ```
 

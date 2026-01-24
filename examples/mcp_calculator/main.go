@@ -1,4 +1,15 @@
-// Example: mcp_calculator - Using MCP server with custom tools
+// Example: mcp_calculator - Using in-process SDK MCP server with custom tools
+//
+// This example demonstrates how to create an in-process MCP server with custom
+// tools that Claude can discover and use automatically.
+//
+// IMPORTANT: SDK MCP servers (MCPSDKServerConfig) require streaming mode because
+// tool discovery happens through the bidirectional control protocol. The CLI sends
+// "tools/list" requests via the control protocol, and the SDK responds with the
+// available tools. This is different from external MCP servers (stdio/sse/http)
+// where the CLI communicates directly with the subprocess.
+//
+// Use ClaudeSDKClient (streaming) for SDK MCP servers, not Query (non-streaming).
 package main
 
 import (
@@ -23,6 +34,7 @@ func main() {
 	signal.Notify(sigChan, syscall.SIGINT, syscall.SIGTERM)
 	go func() {
 		<-sigChan
+		fmt.Println("\nInterrupted, shutting down...")
 		cancel()
 	}()
 
@@ -163,20 +175,39 @@ func main() {
 		claude.WithMCPTools(addTool, subtractTool, multiplyTool, divideTool, sqrtTool),
 	)
 
-	// Query with MCP server
-	prompt := "Calculate (15 + 7) * 3, then find the square root of the result"
-
-	fmt.Printf("Query: %s\n\n", prompt)
-
-	msgs, errs := claude.Query(ctx, prompt,
+	// Create client with MCP server
+	// SDK MCP servers require streaming mode (ClaudeSDKClient) for tool discovery
+	client := claude.NewClaudeSDKClient(
 		claude.WithMCPServers(map[string]claude.MCPServerConfig{
 			"calculator": server.ToConfig(),
 		}),
 		claude.WithMaxTurns(10),
+		// Allow the calculator tools (format: mcp__<server-name>__<tool-name>)
+		claude.WithAllowedTools(
+			"mcp__calculator__add",
+			"mcp__calculator__subtract",
+			"mcp__calculator__multiply",
+			"mcp__calculator__divide",
+			"mcp__calculator__sqrt",
+		),
 	)
 
+	// Connect to Claude
+	if err := client.Connect(ctx); err != nil {
+		log.Fatalf("Failed to connect: %v", err)
+	}
+	defer client.Disconnect()
+
+	// Send query
+	prompt := "Calculate (15 + 7) * 3, then find the square root of the result. You MUST use the calculator tools."
+	fmt.Printf("Query: %s\n\n", prompt)
+
+	if err := client.Query(ctx, prompt); err != nil {
+		log.Fatalf("Failed to send query: %v", err)
+	}
+
 	// Process messages
-	for msg := range msgs {
+	for msg := range client.ReceiveMessages() {
 		switch m := msg.(type) {
 		case *claude.AssistantMessage:
 			for _, block := range m.Content {
@@ -184,24 +215,28 @@ func main() {
 				case *claude.TextBlock:
 					fmt.Printf("Claude: %s\n", b.Text)
 				case *claude.ToolUseBlock:
-					fmt.Printf("[Tool Use] %s(%v)\n", b.Name, b.Input)
+					fmt.Printf("\n[Tool Use] %s(%v)\n", b.Name, b.Input)
+				}
+			}
+
+		case *claude.UserMessage:
+			// Tool results come back as user messages
+			for _, block := range m.Content {
+				if tr, ok := block.(*claude.ToolResultBlock); ok {
+					if tr.IsError {
+						fmt.Printf("[Tool Error] %v\n", tr.Content)
+					}
 				}
 			}
 
 		case *claude.ResultMessage:
 			fmt.Println()
+			fmt.Println("---")
 			if m.TotalCostUSD != nil {
 				fmt.Printf("Cost: $%.6f\n", *m.TotalCostUSD)
 			}
+			fmt.Printf("Session ID: %s\n", m.SessionID)
+			fmt.Printf("Turns: %d\n", m.NumTurns)
 		}
-	}
-
-	// Check for errors
-	select {
-	case err := <-errs:
-		if err != nil {
-			log.Fatalf("Error: %v", err)
-		}
-	default:
 	}
 }
