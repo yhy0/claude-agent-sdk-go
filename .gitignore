@@ -65,3 +65,6 @@ tmp/
 
 # Delve debugger
 __debug_bin*
+
+
+claude-agent-sdk-python/
