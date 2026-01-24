@@ -8,6 +8,7 @@ import (
 	"log"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/yhy0/claude-agent-sdk-go"
 )
@@ -23,6 +24,32 @@ func main() {
 		log.Fatalf("Failed to connect: %v", err)
 	}
 	defer client.Disconnect()
+
+	// NOTE: In streaming mode, Claude Code CLI does not emit the `system/init` message
+	// until the first user request is sent. Send a small test prompt so we get a
+	// real session_id and transcript path.
+	queryCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
+	defer cancel()
+	if err := client.Query(queryCtx, "This is a test prompt for the session_history example. Reply with 'ok'."); err != nil {
+		log.Fatalf("Failed to send test prompt: %v", err)
+	}
+
+	// Drain messages until we get a ResultMessage.
+	msgs, errs := client.ReceiveResponse(queryCtx)
+	for range msgs {
+		// No-op; we just need to advance the stream.
+	}
+	for err := range errs {
+		if err != nil {
+			log.Fatalf("Failed to receive test prompt response: %v", err)
+		}
+	}
+
+	// Wait for initialization to ensure session info is available
+	// The system init message is captured asynchronously, so we need to wait
+	if err := waitForInitialization(client, ctx, 5*time.Second); err != nil {
+		log.Fatalf("Failed to initialize: %v", err)
+	}
 
 	// Get the current session's transcript path
 	transcriptPath := client.TranscriptPath()
@@ -88,3 +115,30 @@ func main() {
 	}
 }
 
+// waitForInitialization waits for the client to be initialized with session info.
+// This is necessary because the system init message is captured asynchronously.
+func waitForInitialization(client *claude.ClaudeSDKClient, ctx context.Context, timeout time.Duration) error {
+	deadline := time.Now().Add(timeout)
+	ticker := time.NewTicker(10 * time.Millisecond)
+	defer ticker.Stop()
+
+	for {
+		// Check if we have server info (which means initialization is complete)
+		if info := client.GetServerInfo(); info != nil {
+			if cwd, ok := info["cwd"].(string); ok && cwd != "" {
+				if sessionID, ok := info["session_id"].(string); ok && sessionID != "" {
+					return nil
+				}
+			}
+		}
+
+		select {
+		case <-ticker.C:
+			if time.Now().After(deadline) {
+				return fmt.Errorf("initialization timeout: session info not available")
+			}
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+}
