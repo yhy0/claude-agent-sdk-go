@@ -827,8 +827,10 @@ func (q *Query) listSessionSubagents(sessionID string) ([]internalSubagentEntry,
 }
 
 // Helper function to compute transcript path
+// Note: Claude CLI encodes paths by replacing both "/" and "." with "-"
 func computeTranscriptPath(cwd, sessionID string) string {
 	encodedCwd := strings.ReplaceAll(cwd, "/", "-")
+	encodedCwd = strings.ReplaceAll(encodedCwd, ".", "-")
 	homeDir, _ := os.UserHomeDir()
 	return filepath.Join(homeDir, ".claude", "projects", encodedCwd, sessionID+".jsonl")
 }
